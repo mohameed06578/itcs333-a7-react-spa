@@ -1,4 +1,6 @@
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useState } from "react";
+
+const API = "/api/items";
 
 function ItemList({ items, onSelect }) {
   return (
@@ -16,11 +18,12 @@ function ItemList({ items, onSelect }) {
 
 function ItemDetails({ item, onBack }) {
   return (
-    <div>
+    <section>
       <h2>{item.name}</h2>
+      {item.price != null && <p>Price: ${item.price}</p>}
       <p>{item.description}</p>
       <button onClick={onBack}>Back</button>
-    </div>
+    </section>
   );
 }
 
@@ -28,38 +31,44 @@ function AddItemForm({ onAdd }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
 
   async function handleSubmit(event) {
     event.preventDefault();
 
-    if (name.trim() === "") {
+    if (!name.trim()) {
       setError("Name is required");
       return;
     }
 
+    const item = { name: name.trim(), description };
+
     setError("");
+    setSaving(true);
 
     try {
-      const response = await fetch("/api/items", {
+      const response = await fetch(API, {
         method: "POST",
         headers: {
-          "Content-Type": "application/json"
+          "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          name: name.trim(),
-          description: description
-        })
+        body: JSON.stringify(item),
       });
 
       if (!response.ok) {
-        throw new Error("Failed to add item");
+        throw new Error("Could not add item");
       }
+
+      const created = await response.json();
+
+      onAdd({ ...item, ...created });
 
       setName("");
       setDescription("");
-      await onAdd();
     } catch (err) {
-      setError(err.message);
+      setError("Error: " + err.message);
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -70,6 +79,7 @@ function AddItemForm({ onAdd }) {
       <label htmlFor="name">Name</label>
       <input
         id="name"
+        name="name"
         value={name}
         onChange={(e) => setName(e.target.value)}
       />
@@ -77,70 +87,80 @@ function AddItemForm({ onAdd }) {
       <label htmlFor="description">Description</label>
       <input
         id="description"
+        name="description"
         value={description}
         onChange={(e) => setDescription(e.target.value)}
       />
 
-      <button type="submit">Add Item</button>
-
       {error && <p role="alert">{error}</p>}
+
+      <button type="submit" disabled={saving}>
+        {saving ? "Saving..." : "Add Item"}
+      </button>
     </form>
   );
 }
 
 export default function App() {
   const [items, setItems] = useState([]);
+  const [selected, setSelected] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [selectedItem, setSelectedItem] = useState(null);
-
-  async function fetchItems() {
-    setLoading(true);
-    setError("");
-
-    try {
-      const response = await fetch("/api/items");
-
-      if (!response.ok) {
-        throw new Error("Failed to load items");
-      }
-
-      const data = await response.json();
-      setItems(data);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }
 
   useEffect(() => {
-    fetchItems();
+    let active = true;
+
+    async function loadItems() {
+      try {
+        const response = await fetch(API);
+
+        if (!response.ok) {
+          throw new Error("Could not load items");
+        }
+
+        const data = await response.json();
+
+        if (active) setItems(data);
+      } catch (err) {
+        if (active) setError("Error: " + err.message);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    loadItems();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
+  function handleAdd(newItem) {
+    setItems((current) => [...current, newItem]);
+    setSelected(null);
+  }
+
+  if (loading) return <p>Loading...</p>;
+
+  if (error) return <p role="alert">{error}</p>;
+
   return (
-    <div>
+    <main>
       <h1>Items</h1>
 
-      {loading && <p role="status">Loading...</p>}
-
-      {error && <p role="alert">Error: {error}</p>}
-
-      {!loading && !error && (
-        selectedItem ? (
-          <ItemDetails
-            item={selectedItem}
-            onBack={() => setSelectedItem(null)}
-          />
-        ) : (
-          <ItemList
-            items={items}
-            onSelect={setSelectedItem}
-          />
-        )
+      {selected ? (
+        <ItemDetails
+          item={selected}
+          onBack={() => setSelected(null)}
+        />
+      ) : (
+        <ItemList
+          items={items}
+          onSelect={setSelected}
+        />
       )}
 
-      <AddItemForm onAdd={fetchItems} />
-    </div>
+      <AddItemForm onAdd={handleAdd} />
+    </main>
   );
 }
